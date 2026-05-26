@@ -1,0 +1,10 @@
+{
+  "skills": [
+    {
+      "id": "ES Case Analyzer",
+      "name": "ES Case Analyzer",
+      "version": "1.0",
+      "description": "Analyzes cases and provides insights"
+    }
+  ]
+}
