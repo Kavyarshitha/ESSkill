@@ -17,23 +17,10 @@ This skill investigates EquipSoft on Microsoft Dynamics 365 Business Central
 support cases. The investigation path depends on which **BC version** the
 customer is running, because the codebase, object IDs, and AL extensions
 differ between versions. Always determine the version **first**, then route
-to the correct repositories.
+to the correct local repositories.
 
-## Step 0 — Load credentials
-
-Check env vars:
-
-- `AZURE_DEVOPS_PAT` — Personal Access Token for the Aptean Azure DevOps
-  organisation. Required for reading repo contents and commit history.
-- `AZURE_DEVOPS_ORG` — Defaults to `Aptean` if not set.
-
-The Azure DevOps **project** is not a single value — it depends on the
-customer's BC version (see Step 2). Older versions live under
-`IndustryBuilt`; newer versions live under `Aptean Business Central Classic`.
-
-If `AZURE_DEVOPS_PAT` is not set: skip Step 3 (repo inspection) and produce
-a partial report based only on the case description and the known
-version-to-repo mapping. Note in the summary that repo access was skipped.
+All product repositories are pre-cloned on this agent at `/base/<repo-name>/`.
+Use the Grep, Glob, and Read tools to search them directly — no credentials needed.
 
 ## Step 1 — Identify the customer's Business Central version
 
@@ -57,39 +44,18 @@ If the version cannot be determined, state that explicitly in the output
 and ask the support agent to confirm the customer's BC version (and
 country, for BC 18.2) before deeper investigation.
 
-## Step 2 — Route to the correct repositories
+## Step 2 — Route to the correct local repositories
 
-Use the table below to pick the repos to investigate. Note that the
-**Azure DevOps project** differs by version.
+Use the table below to pick the local paths to investigate.
 
-| BC Version | Azure DevOps Project | Repositories to investigate |
-| --- | --- | --- |
-| **BC 18.2 — US** | `IndustryBuilt` | `EquipSoft_BC18_US` |
-| **BC 18.2 — CA** | `IndustryBuilt` | `EquipSoft_BC18_CA` |
-| **BC 22.1** | `IndustryBuilt` | `EquipSoft_BC22_US_Base` and `EquipSoft_BC22` |
-| **BC 24** | `Aptean Business Central Classic` | `Equipsoft_BC24_17_US_Base` and `EquipSoft BC24` |
-| **BC 26.7** | `Aptean Business Central Classic` | `Equipsoft_BC26_US_Base` and `Equipsoft_BC26` |
-| Other versions | — | Not covered by this skill — flag for triage |
-
-### Repository URLs
-
-**BC 18.2 — US**
-- `https://dev.azure.com/Aptean/IndustryBuilt/_git/EquipSoft_BC18_US`
-
-**BC 18.2 — CA**
-- `https://dev.azure.com/Aptean/IndustryBuilt/_git/EquipSoft_BC18_CA`
-
-**BC 22.1**
-- `https://dev.azure.com/Aptean/IndustryBuilt/_git/EquipSoft_BC22_US_Base`
-- `https://dev.azure.com/Aptean/IndustryBuilt/_git/EquipSoft_BC22`
-
-**BC 24**
-- `https://dev.azure.com/Aptean/Aptean%20Business%20Central%20Classic/_git/Equipsoft_BC24_17_US_Base`
-- `https://dev.azure.com/Aptean/Aptean%20Business%20Central%20Classic/_git/EquipSoft%20BC24`
-
-**BC 26.7**
-- `https://dev.azure.com/Aptean/Aptean%20Business%20Central%20Classic/_git/Equipsoft_BC26_US_Base`
-- `https://dev.azure.com/Aptean/Aptean%20Business%20Central%20Classic/_git/Equipsoft_BC26`
+| BC Version | Local paths |
+| --- | --- |
+| **BC 18.2 — US** | `/base/EquipSoft_BC18_US` |
+| **BC 18.2 — CA** | `/base/EquipSoft_BC18_CA` |
+| **BC 22.1** | `/base/EquipSoft_BC22_US_Base` and `/base/EquipSoft_BC22` |
+| **BC 24** | `/base/Equipsoft_BC24_17_US_Base` and `/base/EquipSoft%20BC24` |
+| **BC 26.7** | `/base/Equipsoft_BC26_US_Base` and `/base/Equipsoft_BC26` |
+| Other versions | — Not covered by this skill — flag for triage |
 
 ### Which repo to look at first (when two repos exist for a version)
 
@@ -108,28 +74,66 @@ nature of the issue:
 
 If the issue cuts across both areas, inspect both repos for that version.
 
-For BC 18.2 there is only one repo per country (`EquipSoft_BC18_US` or
-`EquipSoft_BC18_CA`) — both EquipSoft logic and localisation live there.
+For BC 18.2 there is only one repo per country — both EquipSoft logic and
+localisation live there.
+
+### Verify the path exists before searching
+
+Before searching, confirm the repo directory is present:
+
+Glob: /base/<repo>/**/*.al  (just check a few results exist)
+
+If the directory is missing, note it in the report and skip that repo.
 
 ## Step 3 — Investigate the case against the selected repos
 
-For each repo selected in Step 2:
+For each repo selected in Step 2, use the following approach:
 
-1. **Search for the failing object.** Use the error message, page name,
-   codeunit number, table ID, or report ID from the case to locate the
-   relevant `.al` file(s) in the repo.
-2. **Read the relevant procedure / trigger.** Identify the function that
-   raises the error or controls the missing behaviour. Note the latest
-   commit that touched it and the author.
-3. **Check recent changes.** Look at the last 10 commits on the repo's
-   default branch. If any touch the file or area identified in step 2,
-   list them as candidates for regression.
-4. **Cross-reference between repos (when two exist).** If a procedure
-   in the core EquipSoft repo calls into the `*_US_Base` repo (or
-   vice versa), follow the call chain across repos.
-5. **Stay on the correct version.** Never quote behaviour or commits
-   from a repo that doesn't match the customer's BC version — object
-   IDs and signatures differ between BC 18, 22, 24, and 26.
+### 3a — Search for the failing object
+
+Use the error message, page name, codeunit number, table ID, field name,
+or report ID from the case to locate relevant `.al` files.
+
+Search strategies (use in order, stop when you find the relevant code):
+
+1. **By object name or keyword** — grep for the exact error text, page
+   caption, or procedure name:
+   Grep pattern: "<keyword>" in /base/<repo>/**/*.al
+
+2. **By object number** — if the case mentions a codeunit/table/page ID:
+   Grep pattern: "Codeunit 12345" or "Table 12345" in /base/<repo>/**/*.al
+
+3. **By field or variable name** — grep for the specific field or variable
+referenced in the stack trace or error:
+   Grep pattern: "<FieldName>" in /base/<repo>/**/*.al
+
+### 3b — Read the relevant procedure / trigger
+
+Once the file is located, read the full procedure or trigger that raises
+the error or controls the missing behaviour. Note:
+- The procedure name and AL file path
+- The last `git log -1` commit that touched this file:
+  Bash: git -C /base/<repo> log -1 --oneline -- <file>
+
+### 3c — Check recent changes
+
+Look at the last 10 commits on the repo's default branch for regressions:
+Bash: git -C /base/<repo> log -10 --oneline
+
+If any commit touches the file or area identified in 3b, list them as
+candidates for the regression.
+
+### 3d — Cross-reference between repos (when two exist)
+
+If a procedure in the core EquipSoft repo calls into the `*_US_Base` repo
+(or vice versa), follow the call chain across repos by grepping the second
+repo for the called procedure name.
+
+### 3e — Stay on the correct version
+
+Never quote behaviour or commits from a repo that doesn't match the
+customer's BC version — object IDs and signatures differ between BC 18,
+22, 24, and 26.
 
 ## Step 4 — Classify the issue
 
@@ -205,13 +209,13 @@ classification, and follow its rule:
      according to the product design / specification.
    - **Actual Result:** Describe normally what is *actually* happening
      in the customer's environment, with evidence from the repo
-     (file, procedure, latest relevant commit if available).
+     (file, procedure, last relevant commit if available).
 
 ### Footer (always include after the five main fields)
 
 **BC Version & Repositories Investigated:**
 - BC Version: [e.g. "BC 22.1", "BC 18.2 CA", or "Unknown — please confirm"]
-- Azure DevOps Project: [IndustryBuilt | Aptean Business Central Classic]
-- Repos: [list repos inspected, or "Skipped — AZURE_DEVOPS_PAT not set"]
+- Local Repos Searched: [list paths searched, or "Repo not found at /base/<name>"]
 
-**Notes:** [anything skipped, anything that needs the support agent to confirm with the customer — especially BC version or country for BC 18.2]
+**Notes:** [anything skipped, anything that needs the support agent to confirm
+with the customer — especially BC version or country for BC 18.2]
